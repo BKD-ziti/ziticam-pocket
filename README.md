@@ -10,7 +10,7 @@ Record the live-face ziti on a key color, then drop it over anything.
 
 ### [Open ZitiCam Pocket](https://bkd-ziti.github.io/ziticam-pocket/)
 
-![version 0.3.1](https://img.shields.io/badge/version-0.3.1-e8b45a?style=flat-square)
+![version 0.3.2](https://img.shields.io/badge/version-0.3.2-e8b45a?style=flat-square)
 ![runs in Safari on iPhone](https://img.shields.io/badge/runs_in-Safari_on_iPhone-c8432b?style=flat-square)
 ![camera feed never leaves the phone](https://img.shields.io/badge/camera_feed-never_leaves_the_phone-7fbf6a?style=flat-square)
 
@@ -26,19 +26,27 @@ ZitiCam started as a stream overlay on the PC. **ZitiCam Pocket** is the same no
 
 ## the ziti on its plate
 
-The ziti pops up out of a plate of ziti: a low bed of pasta tossed in sauce, with basil and parmesan, on a glazed plate with a gold rim. Your real eyes and mouth sit up near the sauce at the top; right under the mouth it softens into a neck; below that the body carries on down into the pasta.
+The ziti pops up out of a plate of ziti: a low bed of pasta tossed in sauce, with basil and parmesan, on a glazed plate with a gold rim. Your real eyes and mouth sit up near the sauce at the top; below them the body carries on down into the pasta.
 
-It's rigged like a face-tracked puppet: the head is pinned to your face, and everything below it follows on springs.
+It's rigged like a face-tracked puppet: the head is pinned to your face, and everything below it follows less of it the further down it is.
+
+| | how much it follows your head |
+| --- | --- |
+| **head** | all of it, instantly: where your head is, which way it faces, how it tilts |
+| **body** | about half the turn and tilt, a beat late, and it leans over to reach the head: face left and the noodle turns left, lean and it leans |
+| **plate** | the least: it slides and turns a little toward you, slowest of all |
 
 | you | the ziti |
 | --- | --- |
-| move your head side to side | the noodle leans from the plate to follow, a beat late, and settles |
-| sit up / slouch | it slides up out of the pasta / sinks back in |
+| move your head side to side | the body leans from the plate to keep under the head, and settles |
+| sit up / slouch | it slides up out of the pasta / sinks back in, so it never stretches |
 | lean in | it bends toward the camera |
-| turn or tilt your head | the head turns with you; the body twists and tilts part of the way |
-| talk | the head squashes with your jaw and the whole noodle bobs with your voice |
+| turn or tilt your head | the head turns with you; the body turns and tilts part of the way |
+| talk | the head squashes with your jaw and the noodle gives a small hop |
 
-The head never lags; the springs are all below the neck. **Look → Body follow** sets how much the body copies the head's turn, **Look → Wobble** how springy it is. The plate is built in code when the app opens, so there's nothing extra to download and it works offline.
+The body is a smooth spine from the plate to the head, so it bows in one curve instead of creasing, and it trails behind without bouncing back.
+
+The head never lags. **Look → Body follow** sets how much of the head's turn and tilt the body takes, **Look → Body lag** how far behind it trails. The plate is built in code when the app opens, so there's nothing extra to download and it works offline.
 
 The **Plate** button on the main screen switches between the noodle on its plate and the classic floating noodle. Classic is the lighter of the two, handy on an older phone; each device remembers its own choice.
 
@@ -91,7 +99,7 @@ Settings save on the phone. **Reset to stream look** brings back the stream PC's
 ## under the hood
 
 - **Face tracking:** Google MediaPipe Face Landmarker 0.10.35, the same build as the stream PC, running in a background worker so a slow face check never holds up a video frame. 478 face points plus a jaw-open score; each answer comes back with the exact camera frame it measured, so the eyes and mouth never slide around. Served from this site, so it works offline after the first visit.
-- **The noodle:** three.js r169 rendering `ziti.glb`, sauce and basil included. Only the noodle and its plate are anti-aliased: they're drawn sharp into their own image, sized to the box they fill on screen, then placed on the flat key color. On the plate the noodle is a skinned mesh with three bones (body, neck, head), shaped from the same model in code; the head bone is set straight from the face tracker, the body bone is driven by damped springs that aim it at the head from its base in the plate, and the neck sits halfway between so it bends evenly.
+- **The noodle:** three.js r169 rendering `ziti.glb`, sauce and basil included. Only the noodle and its plate are anti-aliased: they're drawn sharp into their own image, sized to the box they fill on screen, then placed on the flat key color. On the plate the noodle is a skinned mesh on a nine-joint spine, shaped from the same model in code: the head joint is set straight from the face tracker, the body's base takes a share of the head's turn and tilt and leans toward it, eased so it trails without overshooting, and the joints between lie on a smooth curve with the bend gathered near the top.
 - **The plate:** built at load in `ziti-plate.js`. Small ziti are dropped onto the plate one at a time and come to rest on whatever's already there, so they settle like real pasta; the ones buried under the sauce aren't drawn. The sauce is poured over that exact layer, then basil, tomato, herbs and parmesan. The pasta's shadows are worked out once from the same height map and baked into its colors, and the noodle's own shadow on the plate is a soft capsule worked out per pixel, so there's no shadow map to redraw every frame. The plate is solid, so it keys as cleanly as the noodle.
 - **Staying smooth:** if the phone can't hold the frame rate, the noodle is redrawn every other frame at 60 fps, then drawn a touch softer. At 30 fps it's always redrawn every frame; only its sharpness gives way. Each step is measured and undone if it didn't help, and steps back up when there's headroom. On a phone at 4K the noodle and its plate are drawn at most 1920 pixels tall and scaled up to fill their box, which keeps 4K at 30 fps within reach of most phones.
 - **Performance check:** open the app with `?bench=1` (or `?bench=60`), tap **Start camera**, and keep it in front for about a minute. It runs the noodle at 720p, 1080p and 4K with a moving, talking head and shows, for each size, whether it holds the frame rate, the lowest second, and how far the smoothness steps had to go.
@@ -144,6 +152,7 @@ Settings save on the phone. **Reset to stream look** brings back the stream PC's
 - [x] **v0.2:** 4K and 60 fps, steady constant-frame-rate takes, saved to storage as you record, works offline after the first visit
 - [x] **v0.3:** the ziti gets a head, neck and body, and pops up out of a plate of ziti that moves with you
 - [x] **v0.3.1:** the plate at half the cost, a Plate button on the main screen, and a built-in performance check
+- [x] **v0.3.2:** a smooth spine with no neck crease; the body follows about half of the head and the plate the least, trailing without bouncing
 - [ ] react mode: a clip from your camera roll plays behind the noodle while you record
 - [ ] teleprompter only you can see, never in the video
 - [ ] native iPhone app: film with the back camera while the noodle reacts in the corner
