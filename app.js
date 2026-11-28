@@ -13,7 +13,7 @@ import { wcSupport, WcRecorder } from './recorder-wc.js';
 import { createZitiRig } from './ziti-rig.js';
 import { runPerfCheck } from './perf-check.js';
 
-const VERSION = '0.3.1';
+const VERSION = '0.3.2';
 const MP_VER = '0.10.35';   // same MediaPipe build as ZitiCam on the stream PC
 const q = new URLSearchParams(location.search);
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -1282,7 +1282,7 @@ const SLIDERS = [
   ]],
   ['Body', [
     ['follow', 'Body follow', 0, 1, 0.01],
-    ['wobble', 'Wobble', 0, 1, 0.01],
+    ['wobble', 'Body lag', 0, 1, 0.01],
   ]],
   ['Frame', [
     ['zoom', 'Size', 0.6, 1.6, 0.01],
