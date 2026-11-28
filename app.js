@@ -10,8 +10,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from './GLTFLoader.js';
 import { RoomEnvironment } from './RoomEnvironment.js';
 import { wcSupport, WcRecorder } from './recorder-wc.js';
+import { createZitiRig } from './ziti-rig.js';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const MP_VER = '0.10.35';   // same MediaPipe build as ZitiCam on the stream PC
 const q = new URLSearchParams(location.search);
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -21,9 +22,10 @@ const DEFAULTS = {
   sauce: true, brows: false, mirror: false, flip: true,
   eyes: 1.1, mouth: 1.24, mouthLift: 0.16, eyeLift: 0, eyeSpread: 0.94,
   turn: 1.15, sway: 0.45, bounce: 2, smooth: 0.5,
+  body: true, follow: 0.5, wobble: 0.5,   // the plate (off = classic floating noodle), how much the body copies the head's turn, how springy
   zoom: 1, lift: 0, bg: 'blue', quality: 1080, fps: 30, countdown: true, micMode: 'clean',
 };
-const LOOK_KEYS = ['sauce', 'brows', 'mirror', 'flip', 'eyes', 'mouth', 'mouthLift', 'eyeLift', 'eyeSpread', 'turn', 'sway', 'bounce', 'smooth', 'zoom', 'lift'];
+const LOOK_KEYS = ['sauce', 'brows', 'mirror', 'flip', 'eyes', 'mouth', 'mouthLift', 'eyeLift', 'eyeSpread', 'turn', 'sway', 'bounce', 'smooth', 'zoom', 'lift', 'body', 'follow', 'wobble'];
 const STORE = 'zitipocket.v1';
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -121,11 +123,9 @@ const key = new THREE.DirectionalLight(0xffe7cc, 2.4); key.position.set(-2.2, 3.
 const fill = new THREE.DirectionalLight(0xd8e4ff, 0.7); fill.position.set(3.0, 0.5, 2.5); world.add(fill);
 const rim = new THREE.DirectionalLight(0xffffff, 1.6); rim.position.set(1.2, 2.5, -3.5); world.add(rim);
 
-const rig = new THREE.Group();
-const bob = new THREE.Group();
-rig.add(bob);
-world.add(rig);
-let sauceNode = null;
+// head, neck and body: the head follows your face, the body follows the head (see ziti-rig.js)
+const rig = createZitiRig();
+world.add(rig.object);
 const keyColor = new THREE.Color(BGS[CFG.bg].hex);
 
 let OW = 1080, OH = 1920;
@@ -141,9 +141,10 @@ function applyOutput() {
   updateVidHint();
 }
 function applyFraming() {
-  camera.fov = 28 / Math.max(0.3, CFG.zoom);
-  camera.position.set(0, 0.25 - CFG.lift, 6.0);
-  camera.lookAt(0, 0.05 - CFG.lift, 0);
+  const f = rig.frameFor(OW / OH);   // the whole plate fits the picture, with room for the head to roam
+  camera.fov = f.fov / Math.max(0.3, CFG.zoom);
+  camera.position.set(0, f.camY - CFG.lift, f.camZ);
+  camera.lookAt(0, f.lookY - CFG.lift, 0);
   camera.updateMatrixWorld();
   camera.clearViewOffset();   // also updates the projection
   fullProj.copy(camera.projectionMatrix);
@@ -151,7 +152,9 @@ function applyFraming() {
 }
 function applyLook() {
   world.scale.x = CFG.flip ? -1 : 1;
-  if (sauceNode) sauceNode.visible = CFG.sauce;
+  rig.setBody(CFG.body !== false);
+  rig.setSauce(CFG.sauce);
+  zitiDirty = true;
   keyColor.set(BGS[CFG.bg].hex);
   $('bgSwatch').style.background = BGS[CFG.bg].hex;
   $('bgLabel').textContent = BGS[CFG.bg].label;
@@ -177,29 +180,9 @@ zQuad.frustumCulled = false; zQuad.visible = false;
 compScene.add(zQuad);
 
 let zRT = null, zitiDirty = true, zTick = 0;
-// The noodle's bounds in bob space, as an upright cylinder around its axis (a box's corners would stick out
-// past a round noodle whenever it turns). Talk bounce lives in bob's scale, so it's already included.
-const zHull = [];
-let zBoxReady = false;
+// The noodle's outline comes from the rig: upright prisms around the head, the body and the plate, each riding its own
+// bone (a box's corners would stick out past a round noodle whenever it turns). Talk bounce is included.
 const zCorner = new THREE.Vector3();
-function measureZiti(root) {
-  // root isn't attached yet, so its world matrices are in bob space
-  root.updateMatrixWorld(true);
-  let r = SURFACE_R * 1.08, y0 = Infinity, y1 = -Infinity;   // the eyes and mouth sit on the surface
-  const v = new THREE.Vector3();
-  root.traverse((o) => {
-    const pos = o.isMesh && o.geometry.attributes.position;
-    if (!pos) return;
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-      r = Math.max(r, Math.hypot(v.x, v.z)); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
-    }
-  });
-  const N = 16, R = r * 1.02 / Math.cos(Math.PI / N), pad = (y1 - y0) * 0.02;   // a 16-sided ring that fully contains the circle
-  zHull.length = 0;
-  for (const y of [y0 - pad, y1 + pad]) for (let i = 0; i < N; i++) zHull.push(new THREE.Vector3(R * Math.cos(2 * Math.PI * i / N), y, R * Math.sin(2 * Math.PI * i / N)));
-  zBoxReady = true;
-}
 const zRect = { x: 0, y: 0, w: 0, h: 0, on: false };
 function zitiTarget(w, h) {
   // grow in 64 px steps and only shrink when much too big, so the noodle turning rarely reallocates
@@ -214,11 +197,11 @@ function zitiTarget(w, h) {
 }
 // where the noodle is on screen right now, in output pixels (top-left origin), padded for anti-aliasing
 function zitiScreenRect() {
-  if (!zBoxReady) return null;
+  if (!rig.ready) return null;
   scene.updateMatrixWorld();
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const p of zHull) {
-    zCorner.copy(p).applyMatrix4(bob.matrixWorld).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(fullProj);
+  for (const p of rig.hullWorld()) {
+    zCorner.copy(p).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(fullProj);
     const px = (zCorner.x * 0.5 + 0.5) * OW, py = (0.5 - zCorner.y * 0.5) * OH;
     x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
   }
@@ -322,7 +305,7 @@ function makeInset(name, feather) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 24, 12), mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
-  bob.add(mesh);
+  rig.headSpace.add(mesh);   // the eyes and mouth ride the head
   return mesh;
 }
 const insets = { eyeR: makeInset('eyeR', 0.28), eyeL: makeInset('eyeL', 0.28), mouth: makeInset('mouth', 0.26) };
@@ -339,9 +322,8 @@ new GLTFLoader().load('./ziti.glb', (gltf) => {
     m.envMapIntensity = 0.9;
     bakeToneMapping(m);
   });
-  sauceNode = root.getObjectByName('Sauce');
-  measureZiti(root);
-  bob.add(root);
+  rig.attachModel(root, { prepare: bakeToneMapping });   // the plate, pasta and basil get the same tone curve
+  rig.useShadows(renderer, key);
   zitiReady = true;
   applyLook();
   updateLoadline();
@@ -385,7 +367,9 @@ const smooth = (k, v, t, scale = 1, b = 0.03) => {
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 // ---------------------------------------------------------------- head pose + insets from landmarks
-const target = { quat: new THREE.Quaternion(), pos: new THREE.Vector2(), jaw: 0, seen: -1e9 };
+const target = { quat: new THREE.Quaternion(), pos: new THREE.Vector2(), jaw: 0, lean: 0, seen: -1e9 };
+// leaning in or out: face width against a slowly moving "normal distance", reset by Set straight
+const leanRef = { w: 0, size: 0, t: 0 };
 const neutralInv = new THREE.Quaternion();
 const savedNeutral = store.get('zitipocket.neutral', null);
 if (Array.isArray(savedNeutral)) neutralInv.fromArray(savedNeutral);
@@ -413,6 +397,10 @@ function onFace(lm, blend, t, W = videoEl.videoWidth, H = videoEl.videoHeight) {
   target.quat.setFromEuler(euler);
 
   const faceW = smooth('faceW', P3(LM.cheekL).distanceTo(P3(LM.cheekR)), t, 0.7, 0.004);
+  if (!leanRef.w || leanRef.size !== W) { leanRef.w = faceW; leanRef.size = W; leanRef.t = t; }
+  leanRef.w += (faceW - leanRef.w) * (1 - Math.exp(-Math.max(0, t - leanRef.t) / 8000));
+  leanRef.t = t;
+  target.lean = Math.log(faceW / leanRef.w);
   const eR = P2(LM.rEyeOuter).add(P2(LM.rEyeInner)).multiplyScalar(0.5);
   const eL = P2(LM.lEyeOuter).add(P2(LM.lEyeInner)).multiplyScalar(0.5);
   const roll = Math.atan2(eL.y - eR.y, eL.x - eR.x);
@@ -443,7 +431,7 @@ function onFace(lm, blend, t, W = videoEl.videoWidth, H = videoEl.videoHeight) {
     const hw = smooth(k + 'hw', halfW, t, 0.5, 0.002), hh = smooth(k + 'hh', halfH, t, 0.5, 0.002);
     return {
       crop: [cx, cy, hw, hh],
-      center: [FACE_REF.x + smooth(k + 'fx', f.x, t, 0.6, 0.5) * FACE_SPAN * CFG.eyeSpread, FACE_REF.y - smooth(k + 'fy', f.y, t, 0.6, 0.5) * FACE_SPAN + CFG.eyeLift],
+      center: [FACE_REF.x + smooth(k + 'fx', f.x, t, 0.6, 0.5) * FACE_SPAN * CFG.eyeSpread, FACE_REF.y - smooth(k + 'fy', f.y, t, 0.6, 0.5) * FACE_SPAN + CFG.eyeLift + rig.faceLift],
       size: [(2 * hw / faceW) * FACE_SPAN * s, (2 * hh / faceW) * FACE_SPAN * s],
     };
   };
@@ -464,7 +452,7 @@ function onFace(lm, blend, t, W = videoEl.videoWidth, H = videoEl.videoHeight) {
     const hw = smooth('mhw', halfW, t, 0.6, 0.003), hh = smooth('mhh', halfH, t, 3.0, 0.05);
     insets.mouth.userData.v = {
       crop: [cx, cy, hw, hh],
-      center: [FACE_REF.x + smooth('mfx', f.x, t, 0.6, 0.5) * FACE_SPAN, FACE_REF.y - smooth('mfy', f.y, t, 0.6, 0.5) * FACE_SPAN + CFG.mouthLift],
+      center: [FACE_REF.x + smooth('mfx', f.x, t, 0.6, 0.5) * FACE_SPAN, FACE_REF.y - smooth('mfy', f.y, t, 0.6, 0.5) * FACE_SPAN + CFG.mouthLift + rig.faceLift],
       size: [(2 * hw / faceW) * FACE_SPAN * s, (2 * hh / faceW) * FACE_SPAN * s],
     };
   }
@@ -770,6 +758,7 @@ async function restartCamera() {
 let lastFrame = 0, fpsN = 0, fpsT = performance.now();
 const curQuat = new THREE.Quaternion();
 const IDENT = new THREE.Quaternion();
+const drift = new THREE.Vector2();
 function frame(now) {
   requestAnimationFrame(frame);
   if (now - lastFrame < 1000 / CFG.fps - 3) return;
@@ -783,13 +772,14 @@ function frame(now) {
   const goal = tracking ? target.quat : IDENT;
   const follow = 1 - Math.exp(-dt * (16 - 10 * Math.min(1, Math.max(0, CFG.smooth))));
   curQuat.slerp(goal, tracking ? follow : 1 - Math.exp(-dt * 2));
-  rig.quaternion.copy(curQuat);
   const px = tracking ? target.pos.x * CFG.sway * 0.6 : 0, py = tracking ? target.pos.y * CFG.sway * 0.45 : 0;
-  rig.position.x += (px - rig.position.x) * follow;
-  rig.position.y += (py - rig.position.y) * follow;
-  const jaw = tracking ? target.jaw : 0;
-  const sy = 1 + 0.035 * jaw * CFG.bounce, sxz = 1 - 0.015 * jaw * CFG.bounce;
-  bob.scale.set(sxz + (bob.scale.x - sxz) * 0.5, sy + (bob.scale.y - sy) * 0.5, sxz + (bob.scale.z - sxz) * 0.5);
+  drift.x += (px - drift.x) * follow;
+  drift.y += (py - drift.y) * follow;
+  rig.update({
+    quat: curQuat, x: drift.x, y: drift.y,
+    jaw: tracking ? target.jaw : 0,
+    lean: tracking ? target.lean * CFG.sway * 1.6 : 0,
+  }, { bounce: CFG.bounce, follow: CFG.follow ?? 0.5, wobble: CFG.wobble ?? 0.5 }, dt, now);
 
   applyInsets(now);
   drawStage();
@@ -1276,6 +1266,10 @@ const SLIDERS = [
     ['bounce', 'Talk bounce', 0, 3, 0.05],
     ['smooth', 'Calm', 0, 1, 0.01],
   ]],
+  ['Body', [
+    ['follow', 'Body follow', 0, 1, 0.01],
+    ['wobble', 'Wobble', 0, 1, 0.01],
+  ]],
   ['Frame', [
     ['zoom', 'Size', 0.6, 1.6, 0.01],
     ['lift', 'Up / down', -0.6, 0.6, 0.01],
@@ -1356,6 +1350,7 @@ function wire() {
   $('straightBtn').addEventListener('click', () => {
     if (performance.now() - lastRawT > 1000) { toast('I can\'t see your face yet. Look at the phone, then tap again.'); return; }
     neutralInv.copy(lastRawQuat).invert(); store.set('zitipocket.neutral', neutralInv.toArray());
+    leanRef.w = 0;   // and this distance from the phone is "not leaning"
     toast('Straightened. This pose is now "looking ahead".');
   });
   $('dbgBtn').addEventListener('click', () => { CFG.debug = !CFG.debug; applyLook(); drawDebug(); });
@@ -1407,7 +1402,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 // tiny hook for automated checks
 window.__zp = {
-  status, CFG, insets, rig, renderer, scene, camera, onFace, applyLook, setOutput, startRecording, stopRecording, zRect, disk,
+  status, CFG, insets, rig, target, renderer, scene, camera, onFace, applyLook, setOutput, startRecording, stopRecording, zRect, disk,
   get take() { return take; }, get landmarker() { return landmarker || (workerReady ? worker : null); }, pickMime,
   get micLive() { return micLive(); }, get camLive() { return camStream?.getVideoTracks()[0]?.readyState === 'live'; }, get keepMicOpen() { return keepMicOpen; },
   get recording() { return recording; }, get engine() { return status.engine; }, get wcStats() { return wcRec?.stats || status.lastStats; }, get smoothLevel() { return pace.lvl; }, get actx() { return actx; },
