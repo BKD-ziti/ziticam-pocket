@@ -1,7 +1,7 @@
 // Offline support: after one visit online, the app, the ziti and the face tracker all open with no signal.
-const VERSION = 'pocket-0.3.0';
+const VERSION = 'pocket-0.3.1';
 const CORE = [
-  './', './index.html', './app.js', './ziti-rig.js', './ziti-plate.js', './tracker-worker.js', './take-writer.js', './recorder-wc.js', './audio-tap.js', './manifest.webmanifest',
+  './', './index.html', './app.js', './ziti-rig.js', './ziti-plate.js', './perf-check.js', './tracker-worker.js', './take-writer.js', './recorder-wc.js', './audio-tap.js', './manifest.webmanifest',
   './three.module.min.js', './GLTFLoader.js', './RoomEnvironment.js', './BufferGeometryUtils.js',
   './icon-180.png', './icon-512.png',
   './ziti.glb', './face_landmarker.task',
