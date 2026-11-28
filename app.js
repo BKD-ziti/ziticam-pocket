@@ -13,7 +13,7 @@ import { wcSupport, WcRecorder } from './recorder-wc.js';
 import { createZitiRig } from './ziti-rig.js';
 import { runPerfCheck } from './perf-check.js';
 
-const VERSION = '0.3.2';
+const VERSION = '0.3.3';
 const MP_VER = '0.10.35';   // same MediaPipe build as ZitiCam on the stream PC
 const q = new URLSearchParams(location.search);
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

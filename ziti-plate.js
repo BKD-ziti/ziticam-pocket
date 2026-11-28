@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 
 export const DISH = {
-  plateY: -1.28,     // the top of the glaze in the middle of the plate
+  plateY: -0.97,     // the top of the glaze in the middle of the plate (this sets how much body shows above it)
   plateR: 1.2,       // outer edge of the rim
   pileR: 0.98,       // how far the pasta spreads
   heroR: 0.535,      // the hero noodle's radius where it pops up through the pasta
