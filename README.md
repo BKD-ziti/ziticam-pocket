@@ -10,7 +10,7 @@ Record the live-face ziti on a key color, then drop it over anything.
 
 ### [Open ZitiCam Pocket](https://bkd-ziti.github.io/ziticam-pocket/)
 
-![version 0.3.2](https://img.shields.io/badge/version-0.3.2-e8b45a?style=flat-square)
+![version 0.3.3](https://img.shields.io/badge/version-0.3.3-e8b45a?style=flat-square)
 ![runs in Safari on iPhone](https://img.shields.io/badge/runs_in-Safari_on_iPhone-c8432b?style=flat-square)
 ![camera feed never leaves the phone](https://img.shields.io/badge/camera_feed-never_leaves_the_phone-7fbf6a?style=flat-square)
 
@@ -153,6 +153,7 @@ Settings save on the phone. **Reset to stream look** brings back the stream PC's
 - [x] **v0.3:** the ziti gets a head, neck and body, and pops up out of a plate of ziti that moves with you
 - [x] **v0.3.1:** the plate at half the cost, a Plate button on the main screen, and a built-in performance check
 - [x] **v0.3.2:** a smooth spine with no neck crease; the body follows about half of the head and the plate the least, trailing without bouncing
+- [x] **v0.3.3:** a shorter body: the plate sits closer under the head
 - [ ] react mode: a clip from your camera roll plays behind the noodle while you record
 - [ ] teleprompter only you can see, never in the video
 - [ ] native iPhone app: film with the back camera while the noodle reacts in the corner

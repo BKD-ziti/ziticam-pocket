@@ -24,16 +24,17 @@ import { buildDish, HERO_BASE_Y, HERO_SHADOW, fbm } from './ziti-plate.js';
 // the neck and body; the bottom rim below it moves down whole, so the tube keeps its rounded pasta end.
 const CUT_TOP = -0.15;
 const CUT_BOT = -0.70;
-const STRETCH = 2.09;
-const DROP = (CUT_TOP - CUT_BOT) * (STRETCH - 1);   // ~0.6: how far the bottom rim moves down
+const HEAD_PIVOT = -0.17;   // the head turns about here, just under the mouth: the top of the spine
+// where the noodle comes up out of the pasta: the bottom of the spine. The plate's height sets how much body shows.
+const PIVOT_Y = HERO_BASE_Y - 0.04;
+const BURY = 0.34;          // how much noodle stays down in the pasta, so it can rise without its end showing
+const STRETCH = 1 + (-0.82 - (PIVOT_Y - BURY)) / (CUT_TOP - CUT_BOT);   // stretch the lower band just enough to reach
+const DROP = (CUT_TOP - CUT_BOT) * (STRETCH - 1);   // how far the bottom rim moves down
 // the sauce drips are shortened (not cut) so the sauce stays on the head
 const SAUCE_FROM = 0.5, SAUCE_K = 0.67;
 // the eyes and mouth move up the head by this much, so they sit near the top with the neck right under the mouth
 const FACE_LIFT = 0.22;
 
-const HEAD_PIVOT = -0.17;   // the head turns about here, just under the mouth: the top of the spine
-// where the noodle comes up out of the pasta: the bottom of the spine
-const PIVOT_Y = HERO_BASE_Y - 0.04;
 const SPINE = 8;            // joints from the plate up to the head (the head is the last one)
 const spineY = (k) => PIVOT_Y + (HEAD_PIVOT - PIVOT_Y) * (k / SPINE);
 const SPINE_LEN = HEAD_PIVOT - PIVOT_Y;
@@ -318,7 +319,7 @@ export function createZitiRig() {
     st.lean.lerp(tmpB, bl).normalize();
     T0.copy(st.lean);
     // it keeps its length by sliding out of the pasta or back in, so reaching for the head never stretches it
-    const want = clamp(P1.distanceTo(anchor) - SPINE_LEN, -0.3, 0.32);
+    const want = clamp(P1.distanceTo(anchor) - SPINE_LEN, -0.15, BURY - 0.04);
     st.slide += (want - st.slide) * bl;
     P0.copy(anchor).addScaledVector(T0, st.slide);
 
