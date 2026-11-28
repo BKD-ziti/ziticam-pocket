@@ -2,7 +2,7 @@
 // Front camera -> MediaPipe Face Landmarker -> the same 3D ziti as the stream PC (ZitiCam),
 // rendered in 9:16 on a key color, recorded with your voice to MP4. Nothing leaves the phone.
 //
-// URL options: ?debug=1 (stats on), ?autostart=1 (skip the start card), ?mp=<base url> (MediaPipe location),
+// URL options: ?debug=1 (stats on), ?autostart=1 (skip the start card), ?bench=1 / ?bench=60 (performance check), ?mp=<base url> (MediaPipe location),
 //   ?notrack=1, ?track=page (tracker on the page, not a worker), ?rec=mr (built-in recorder), ?memrec=1 (takes in memory),
 //   ?mime=<type> (built-in recorder format), ?rawmic=1 (mic straight to the recorder, no audio line)
 
@@ -11,11 +11,16 @@ import { GLTFLoader } from './GLTFLoader.js';
 import { RoomEnvironment } from './RoomEnvironment.js';
 import { wcSupport, WcRecorder } from './recorder-wc.js';
 import { createZitiRig } from './ziti-rig.js';
+import { runPerfCheck } from './perf-check.js';
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const MP_VER = '0.10.35';   // same MediaPipe build as ZitiCam on the stream PC
 const q = new URLSearchParams(location.search);
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const MOBILE = IOS || /Android|Mobi/i.test(navigator.userAgent);
+// On a phone at 4K, the noodle and its plate are drawn at most this tall and scaled up to fill their box: the box
+// is about 6 million pixels at 4K, and drawing every one of them 30 times a second is more than most phones can do.
+const NOODLE_CAP = 1920;
 
 // ---------------------------------------------------------------- settings (stream look = defaults)
 const DEFAULTS = {
@@ -159,6 +164,7 @@ function applyLook() {
   $('bgSwatch').style.background = BGS[CFG.bg].hex;
   $('bgLabel').textContent = BGS[CFG.bg].label;
   $('sauceBtn').setAttribute('aria-pressed', String(CFG.sauce));
+  $('plateBtn').setAttribute('aria-pressed', String(CFG.body !== false));
   for (const b of document.querySelectorAll('[data-toggle]')) b.setAttribute('aria-pressed', String(!!CFG[b.dataset.toggle]));
   for (const b of document.querySelectorAll('#qualSeg button')) b.setAttribute('aria-pressed', String(+b.dataset.q === CFG.quality));
   for (const b of document.querySelectorAll('#fpsSeg button')) b.setAttribute('aria-pressed', String(+b.dataset.fps === CFG.fps));
@@ -219,7 +225,7 @@ function drawStage() {
     zRect.on = !!r;
     if (r) {
       Object.assign(zRect, r);
-      const s = rung().scale;
+      const s = Math.min(rung().scale, MOBILE ? NOODLE_CAP / Math.max(r.w, r.h) : 1);
       const rw = Math.max(16, Math.round(r.w * s)), rh = Math.max(16, Math.round(r.h * s));
       const rt = zitiTarget(rw, rh);
       camera.setViewOffset(OW, OH, r.x, r.y, r.w, r.h);   // render just the noodle's box, at full (or ladder) sharpness
@@ -323,7 +329,7 @@ new GLTFLoader().load('./ziti.glb', (gltf) => {
     bakeToneMapping(m);
   });
   rig.attachModel(root, { prepare: bakeToneMapping });   // the plate, pasta and basil get the same tone curve
-  rig.useShadows(renderer, key);
+  rig.useLight(key);   // the noodle's shadow on its plate falls away from the key light
   zitiReady = true;
   applyLook();
   updateLoadline();
@@ -759,6 +765,8 @@ let lastFrame = 0, fpsN = 0, fpsT = performance.now();
 const curQuat = new THREE.Quaternion();
 const IDENT = new THREE.Quaternion();
 const drift = new THREE.Vector2();
+let poseHook = null;
+const poseE = new THREE.Euler();
 function frame(now) {
   requestAnimationFrame(frame);
   if (now - lastFrame < 1000 / CFG.fps - 3) return;
@@ -767,6 +775,11 @@ function frame(now) {
   const w0 = performance.now();
 
   track(now);
+  if (poseHook) {   // the performance check drives the head instead of the camera
+    const p = poseHook(now);
+    target.quat.setFromEuler(poseE.set(p.pitch, p.yaw, p.roll, 'YXZ'));
+    target.pos.set(p.x, p.y); target.jaw = p.jaw; target.lean = p.lean; target.seen = now;
+  }
 
   const tracking = now - target.seen < Math.max(500, 3 * resultGap);
   const goal = tracking ? target.quat : IDENT;
@@ -802,8 +815,9 @@ function frame(now) {
 // ---- staying smooth: if the phone can't keep up, give up a little noodle sharpness before the video stutters.
 // Each step is checked: if it didn't actually help, it's undone (the limit is elsewhere) and the noodle stays at full quality.
 const LADDER = {
-  60: [{ every: 1, scale: 1 }, { every: 2, scale: 1 }, { every: 2, scale: 0.75 }, { every: 2, scale: 0.55 }],
-  30: [{ every: 1, scale: 1 }, { every: 1, scale: 0.75 }, { every: 1, scale: 0.55 }],
+  60: [{ every: 1, scale: 1 }, { every: 2, scale: 1 }, { every: 2, scale: 0.75 }, { every: 2, scale: 0.55 }, { every: 2, scale: 0.42 }],
+  // at 30 the noodle is always redrawn every frame: only its sharpness gives way, never the frame rate
+  30: [{ every: 1, scale: 1 }, { every: 1, scale: 0.75 }, { every: 1, scale: 0.55 }, { every: 1, scale: 0.42 }],
 };
 const pace = { lvl: 0, bad: 0, good: 0, check: null, holdUntil: 0 };
 const rung = () => (LADDER[CFG.fps] || LADDER[30])[pace.lvl] || LADDER[30][0];
@@ -1314,6 +1328,7 @@ async function start() {
     if (!micGranted) toast('No mic access, so takes will be silent. Allow the microphone for this site to fix it.', 5000);
     else if (take?.meta?.includes('last session')) toast('Your last take was kept. Tap Last take to save it.', 5000);
     else if (!store.get('zitipocket.seenTip', false)) { toast('Hold the phone how you\'ll record, look at it, then tap Set straight.', 5200); store.set('zitipocket.seenTip', true); }
+    if (q.get('bench')) perfCheck();
   } catch (e) {
     btn.disabled = false; btn.textContent = 'Try again';
     const err = $('startErr');
@@ -1322,6 +1337,23 @@ async function start() {
       ? 'Camera access is blocked. In Safari, open this site\'s settings (the page menu in the address bar), allow Camera and Microphone, then reload.'
       : (e.message || String(e));
   }
+}
+
+// ?bench=1: run the noodle at every recording size and report whether each holds the frame rate (see perf-check.js)
+async function perfCheck() {
+  while (!zitiReady) await new Promise((r) => setTimeout(r, 200));
+  const keep = { quality: CFG.quality, fps: CFG.fps };
+  const fps = q.get('bench') === '60' ? 60 : 30;
+  if (CFG.fps !== fps) setOutput('fps', fps);
+  await runPerfCheck({
+    fps, label: `ZitiCam Pocket ${VERSION} · ${CFG.body === false ? 'classic noodle' : 'on the plate'}`,
+    lighter: CFG.body === false ? 'Try 30 fps, or close other apps.' : 'Try the classic noodle (tap Plate to turn it off): it\'s lighter.',
+    setSize: (v) => { if (CFG.quality !== v) setOutput('quality', v); else resetSmooth(); },
+    getFps: () => status.fps, getWork: () => status.work || 0,
+    getStep: () => `step ${pace.lvl} · noodle ${Math.round(Math.min(rung().scale, MOBILE ? NOODLE_CAP / Math.max(zRect.w, zRect.h, 1) : 1) * 100)}%`,
+    onPose: (fn) => { poseHook = fn; },
+    done: () => { setOutput('quality', keep.quality); setOutput('fps', keep.fps); },
+  });
 }
 
 function setOutput(k, v) {
@@ -1347,6 +1379,12 @@ function wire() {
     if (CFG.bg === 'green') toast('Heads up: the basil flecks are green, so a green key can nibble them. Blue keys cleanest.', 4200);
   });
   $('sauceBtn').addEventListener('click', () => { CFG.sauce = !CFG.sauce; applyLook(); saveCfg(); });
+  // the plate is the full look; off is the lighter classic floating noodle (handy on an older phone). Each device remembers its own.
+  $('plateBtn').addEventListener('click', () => {
+    if (recording || counting || startingRec) { toast('Stop recording to switch between the plate and the classic noodle.'); return; }
+    CFG.body = CFG.body === false; applyLook(); resetSmooth(); saveCfg();
+    toast(CFG.body ? 'On the plate.' : 'Classic noodle: lighter, for older phones.');
+  });
   $('straightBtn').addEventListener('click', () => {
     if (performance.now() - lastRawT > 1000) { toast('I can\'t see your face yet. Look at the phone, then tap again.'); return; }
     neutralInv.copy(lastRawQuat).invert(); store.set('zitipocket.neutral', neutralInv.toArray());
